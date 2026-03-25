@@ -1,0 +1,19 @@
+#pragma kernel CSMain
+#include "Includes/Swiss.hlsl"
+
+RWTexture2D<float4> _Result;
+StructuredBuffer<ChannelData> _Channels;
+int _Width, _Height, _Seed, _Seamless, _ChannelCount;
+
+[numthreads(8, 8, 1)]
+void CSMain(uint3 id : SV_DispatchThreadID) {
+    if (id.x >= (uint)_Width || id.y >= (uint)_Height) return;
+    float2 uv = (id.xy + 0.5) / float2(_Width, _Height);
+    bool seamless = _Seamless != 0;
+    float4 r = float4(0, 0, 0, 1);
+    if (_ChannelCount > 0) r.r = evalChannel2D(_Channels[0], uv, _Seed, seamless);
+    if (_ChannelCount > 1) r.g = evalChannel2D(_Channels[1], uv, _Seed + 1000, seamless);
+    if (_ChannelCount > 2) r.b = evalChannel2D(_Channels[2], uv, _Seed + 2000, seamless);
+    if (_ChannelCount > 3) r.a = evalChannel2D(_Channels[3], uv, _Seed + 3000, seamless);
+    _Result[id.xy] = r;
+}

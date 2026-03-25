@@ -1,0 +1,86 @@
+#pragma kernel CSPack
+
+// Output
+RWTexture3D<float4> _Result;
+
+// Source textures (bind even if unused - use dummy 1x1x1)
+Texture3D<float4> _SourceR;
+Texture3D<float4> _SourceG;
+Texture3D<float4> _SourceB;
+Texture3D<float4> _SourceA;
+
+SamplerState sampler_SourceR;
+SamplerState sampler_SourceG;
+SamplerState sampler_SourceB;
+SamplerState sampler_SourceA;
+
+// Resolution
+int3 _Resolution;
+int3 _SourceResR;
+int3 _SourceResG;
+int3 _SourceResB;
+int3 _SourceResA;
+
+// Channel settings (x=source channel, y=remap mode, z=has source)
+// Source channel: 0=R, 1=G, 2=B, 3=A, 4=Luminance
+// Remap mode: 0=None, 1=Invert, 2=Custom
+int3 _ChannelR;
+int3 _ChannelG;
+int3 _ChannelB;
+int3 _ChannelA;
+
+// Remap parameters (inMin, inMax, outMin, outMax)
+float4 _RemapR;
+float4 _RemapG;
+float4 _RemapB;
+float4 _RemapA;
+
+// Default values
+float4 _Defaults; // x=R, y=G, z=B, w=A
+
+float ExtractChannel(float4 color, int channel) {
+    if (channel == 0) return color.r;
+    if (channel == 1) return color.g;
+    if (channel == 2) return color.b;
+    if (channel == 3) return color.a;
+    // Luminance
+    return dot(color.rgb, float3(0.2126, 0.7152, 0.0722));
+}
+
+float ApplyRemap(float value, int remapMode, float4 remapParams) {
+    if (remapMode == 1) {
+        // Invert
+        return 1.0 - value;
+    }
+    if (remapMode == 2) {
+        // Custom remap
+        float t = saturate((value - remapParams.x) / max(0.0001, remapParams.y - remapParams.x));
+        return lerp(remapParams.z, remapParams.w, t);
+    }
+    return value;
+}
+
+float SampleChannel(Texture3D<float4> tex, SamplerState samp, float3 uvw, int3 sourceRes, int3 channelSettings, float4 remapParams, float defaultValue) {
+    if (channelSettings.z == 0) {
+        // No source
+        return defaultValue;
+    }
+
+    float4 color = tex.SampleLevel(samp, uvw, 0);
+    float value = ExtractChannel(color, channelSettings.x);
+    return ApplyRemap(value, channelSettings.y, remapParams);
+}
+
+[numthreads(4, 4, 4)]
+void CSPack(uint3 id : SV_DispatchThreadID) {
+    if (id.x >= (uint)_Resolution.x || id.y >= (uint)_Resolution.y || id.z >= (uint)_Resolution.z) return;
+
+    float3 uvw = (float3(id) + 0.5) / float3(_Resolution);
+
+    float r = SampleChannel(_SourceR, sampler_SourceR, uvw, _SourceResR, _ChannelR, _RemapR, _Defaults.x);
+    float g = SampleChannel(_SourceG, sampler_SourceG, uvw, _SourceResG, _ChannelG, _RemapG, _Defaults.y);
+    float b = SampleChannel(_SourceB, sampler_SourceB, uvw, _SourceResB, _ChannelB, _RemapB, _Defaults.z);
+    float a = SampleChannel(_SourceA, sampler_SourceA, uvw, _SourceResA, _ChannelA, _RemapA, _Defaults.w);
+
+    _Result[id] = float4(r, g, b, a);
+}

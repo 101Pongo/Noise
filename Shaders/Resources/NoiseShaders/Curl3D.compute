@@ -1,0 +1,19 @@
+#pragma kernel CSMain
+#include "Includes/Curl.hlsl"
+
+RWTexture2D<float4> _Result;
+StructuredBuffer<ChannelData> _Channels;
+int _Width, _Height, _Depth, _Slice, _Seed, _Seamless, _ChannelCount;
+
+[numthreads(8, 8, 1)]
+void CSMain(uint3 id : SV_DispatchThreadID) {
+    if (id.x >= (uint)_Width || id.y >= (uint)_Height) return;
+    float3 uvw = float3(id.xy + 0.5, _Slice + 0.5) / float3(_Width, _Height, _Depth);
+    bool seamless = _Seamless != 0;
+    float4 r = float4(0, 0, 0, 1);
+    if (_ChannelCount > 0) r.r = evalChannel3D(_Channels[0], uvw, _Seed, seamless);
+    if (_ChannelCount > 1) r.g = evalChannel3D(_Channels[1], uvw, _Seed + 1000, seamless);
+    if (_ChannelCount > 2) r.b = evalChannel3D(_Channels[2], uvw, _Seed + 2000, seamless);
+    if (_ChannelCount > 3) r.a = evalChannel3D(_Channels[3], uvw, _Seed + 3000, seamless);
+    _Result[id.xy] = r;
+}
